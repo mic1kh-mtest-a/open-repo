@@ -1,0 +1,39 @@
+name: oidc-test
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  id-token: write
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: exchange and probe
+        run: |
+          set +e
+          IDT=$(curl -s -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=https://api.mergify.com" | python3 -c 'import sys,json;print(json.load(sys.stdin)["value"])')
+          R=$(curl -s -X POST https://api.mergify.com/v1/ci/oidc/exchange -H 'content-type: application/json' -d "{\"id_token\":\"$IDT\"}")
+          echo "EXCHANGE: $(echo "$R" | python3 -c 'import sys,json;d=json.load(sys.stdin);d.pop("token",None);d.pop("access_token",None);print(json.dumps(d)[:600])')"
+          T=$(echo "$R" | python3 -c 'import sys,json;d=json.load(sys.stdin);print(d.get("token") or d.get("access_token") or "")')
+          SHA=0000000000000000000000000000000000000000
+          p() { echo "== $1 $2"; curl -s -X "$1" "https://api.mergify.com/v1$2" -H "Authorization: Bearer $T" -H 'content-type: application/json' ${3:+--data-raw "$3"} -w " [%{http_code}]\n" | cut -c1-300; }
+          p GET  /application
+          p GET  /orgs/mic1kh-mtest-a/repositories/open-repo
+          p GET  /orgs/mic1kh-mtest-a/repositories/secret-repo
+          p GET  /repos/mic1kh-mtest-a/open-repo/merge-queue/pause
+          p GET  /repos/mic1kh-mtest-a/secret-repo/merge-queue/pause
+          p GET  /repos/mic1kh-mtest-a/SECRET-REPO/merge-queue/pause
+          p GET  /repos/mic1kh-mtest-a/secret-repo/queues
+          p GET  /ci/mic1kh-mtest-a/repositories/open-repo/known-tests
+          p GET  /ci/mic1kh-mtest-a/repositories/secret-repo/known-tests
+          p GET  /ci/mic1kh-mtest-a/repositories/secret-repo/test-states
+          p GET  /ci/mic1kh-mtest-a/repositories/Secret-Repo/known-tests
+          p PUT  /repos/mic1kh-mtest-a/secret-repo/commits/$SHA/scopes '{"scopes":["probe"]}'
+          p PUT  /repos/mic1kh-mtest-a/open-repo/commits/$SHA/scopes '{"scopes":["probe"]}'
+          p GET  /orgs/mic1kh-mtest-a/oidc/policies
+          p GET  /orgs/mic1kh-mtest-a/logs
+          p GET  /repos/mic1kh-mtest-a
+          p GET  /repos/hares-h/anything/merge-queue/pause
+
